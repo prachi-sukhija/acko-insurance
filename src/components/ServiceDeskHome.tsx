@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Interaction, InteractionFilters } from '../types/interaction';
+import type { CallStartedData } from '../services/websocket';
 import ApiService from '../services/api';
+import { GlobalWebSocketService } from '../services/websocket';
 import './ServiceDeskHome.css';
 
 const ServiceDeskHome: React.FC = () => {
@@ -18,10 +20,59 @@ const ServiceDeskHome: React.FC = () => {
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
+  const [isWebSocketConnected, setIsWebSocketConnected] = useState(false);
+  const globalWsRef = useRef<GlobalWebSocketService | null>(null);
 
   useEffect(() => {
     loadInteractions();
-  }, []);
+    initializeGlobalWebSocket();
+    
+    // Cleanup on unmount
+    return () => {
+      if (globalWsRef.current) {
+        console.log('Disconnecting global WebSocket from homepage');
+        globalWsRef.current.disconnect();
+        globalWsRef.current = null;
+      }
+    };
+  }, [navigate]);
+
+  const initializeGlobalWebSocket = () => {
+    try {
+      globalWsRef.current = new GlobalWebSocketService();
+      
+      globalWsRef.current.on('connected', () => {
+        console.log('Global WebSocket connected on homepage');
+        setIsWebSocketConnected(true);
+      });
+      
+      globalWsRef.current.on('call_started', (data: CallStartedData) => {
+        console.log('Homepage received call started webhook:', data);
+        
+        // Show notification (optional)
+        if (data.interaction_number) {
+          console.log(`📞 New call started for interaction: ${data.interaction_number}`);
+          
+          // Auto-redirect to the interaction page
+          console.log(`🚀 Auto-redirecting to interaction: ${data.interaction_number}`);
+          navigate(`/interaction/${data.interaction_number}`);
+        }
+      });
+      
+      globalWsRef.current.on('disconnected', () => {
+        console.log('Global WebSocket disconnected from homepage');
+        setIsWebSocketConnected(false);
+      });
+      
+      globalWsRef.current.on('error', (error: any) => {
+        console.error('Global WebSocket error on homepage:', error);
+        setIsWebSocketConnected(false);
+      });
+      
+    } catch (error) {
+      console.error('Failed to initialize global WebSocket on homepage:', error);
+    }
+  };
 
   const loadInteractions = async () => {
     try {
@@ -95,6 +146,16 @@ const ServiceDeskHome: React.FC = () => {
         <div className="header-right">
           <div className="header-icons">
             <span className="work-indicator">💼 Work</span>
+            <span 
+              className="websocket-indicator" 
+              style={{ 
+                color: isWebSocketConnected ? '#27ae60' : '#e74c3c',
+                fontSize: '12px',
+                marginLeft: '12px'
+              }}
+            >
+              {isWebSocketConnected ? '🟢 Live' : '🔴 Offline'}
+            </span>
           </div>
         </div>
       </div>
